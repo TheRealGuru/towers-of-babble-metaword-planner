@@ -50,7 +50,7 @@ Click **Plan** next to the Dictionary button (or press F10).
 | Do this | What happens |
 |---|---|
 | Type | Spell the word |
-| Tab | Switch between across and down |
+| Tab | Rotate it |
 | Click | Place it, then type the next one |
 | Right-click | Clear the typed word, or remove a planned one |
 | Esc | Clear the typed word, or leave plan mode |

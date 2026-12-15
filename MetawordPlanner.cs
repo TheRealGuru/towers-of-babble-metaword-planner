@@ -23,7 +23,7 @@ using UnityEngine.UI;
 /// so they can't block paths, shoot, harvest, hold mods or count towards the building limit.
 /// The only game behaviour this touches is input: in plan mode, keys and map clicks don't also reach the game.
 /// </summary>
-[BepInPlugin("babblesolver.metawordplanner", "Meta-word Planner", "0.3.0")]
+[BepInPlugin("babblesolver.metawordplanner", "Meta-word Planner", "0.3.1")]
 public class MetawordPlanner : BaseUnityPlugin
 {
     private const int Foot = 2;         // the game's buildings are 2x2 cells
@@ -560,7 +560,7 @@ public class MetawordPlanner : BaseUnityPlugin
         GUI.Label(new Rect(r.x + 126, r.y + 8, width - 142, 28), word.Length == 0 ? "Type a word" : word + (caret ? "|" : ""), wordStyle);
         string hint = word.Length == 0
             ? "Right-click a planned word: remove    Esc: done"
-            : "Click: place    Tab: " + (down ? "across" : "down") + "    Right-click or Esc: clear";
+            : "Click: place    Tab: rotate    Right-click or Esc: clear";
         GUI.Label(new Rect(r.x + 16, r.y + 38, width - 32, 22), hint, hintStyle);
     }
 
