@@ -7,14 +7,39 @@ The ghosts are only pictures: they don't block paths, shoot, harvest or count as
 
 ## Install
 
-1. Download [BepInEx 5.4.23.6 (win_x64)](https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/BepInEx_win_x64_5.4.23.6.zip)
-   and extract it into the game folder, next to `TowersOfBabble.exe`.
-   (In Steam: right-click the game > Manage > Browse local files.)
-2. Start the game once, then close it.
-3. Download `MetawordPlanner.dll` from the [latest release](https://github.com/TheRealGuru/towers-of-babble-metaword-planner/releases/latest)
-   and put it in `BepInEx\plugins`.
+**1. Open the game folder.** In Steam, right-click **Towers of Babble** > **Manage** > **Browse local files**.
+It's usually here:
 
-To uninstall, delete `MetawordPlanner.dll`.
+```
+C:\Program Files (x86)\Steam\steamapps\common\Towers of Babble
+```
+
+**2. Add BepInEx** (the mod loader). Download
+[BepInEx_win_x64_5.4.23.6.zip](https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/BepInEx_win_x64_5.4.23.6.zip),
+open it, and copy everything inside into the game folder.
+
+**3. Start the game from Steam, then close it.** This creates the `plugins` folder.
+
+**4. Add the plugin.** Download
+[MetawordPlanner.dll](https://github.com/TheRealGuru/towers-of-babble-metaword-planner/releases/latest/download/MetawordPlanner.dll)
+and put it in `BepInEx\plugins`. You should end up with this:
+
+```
+Towers of Babble\
+├── TowersOfBabble.exe
+├── winhttp.dll
+├── doorstop_config.ini
+└── BepInEx\
+    └── plugins\
+        └── MetawordPlanner.dll
+```
+
+**5. Play as normal from Steam.** There are no launch options to set. Start a level and you'll see a **Plan** button
+next to Dictionary.
+
+No button? Check that `winhttp.dll` is right next to `TowersOfBabble.exe`, not inside another folder.
+
+To update, replace `MetawordPlanner.dll` with the new one. To uninstall, delete it.
 
 ## Use
 
@@ -22,7 +47,7 @@ Click **Plan** next to the Dictionary button (or press F10).
 
 ![The Plan button](images/button.png)
 
-| | |
+| Do this | What happens |
 |---|---|
 | Type | Spell the word |
 | Tab | Switch between across and down |
@@ -42,4 +67,4 @@ Then build over the ghosts. Plans are saved per level.
 ---
 
 Unofficial fan-made plugin, not affiliated with the game's developer. Every release is
-[built by GitHub](.github/workflows/build.yml) from the code in this repo.
+[built by GitHub](.github/workflows/build.yml) from the code in this repo. [MIT licence](LICENSE).
