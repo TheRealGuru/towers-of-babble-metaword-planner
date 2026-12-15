@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="MetawordPlanner.cs" />
+    <PackageReference Include="BepInEx.Core" Version="5.4.21" ExcludeAssets="runtime" />
+    <PackageReference Include="UnityEngine.Modules" Version="6000.3.10" ExcludeAssets="runtime" />
+    <!-- Signature-only stand-ins for the game's own DLLs, which can't be shared. -->
+    <ProjectReference Include="refs/*/*.csproj" Private="false" />
+  </ItemGroup>
+</Project>
