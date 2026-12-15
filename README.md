@@ -52,6 +52,7 @@ Click **Plan** next to the Dictionary button (or press F10).
 | Type | Spell the word |
 | Tab | Rotate it |
 | Click | Place it, then type the next one |
+| Drag a planned word | Move it (Tab rotates it while you drag) |
 | Right-click | Clear the typed word, or remove a planned one |
 | Esc | Clear the typed word, or leave plan mode |
 
@@ -60,7 +61,8 @@ Then build over the ghosts. Plans are saved per level.
 ![Real towers replacing the ghosts](images/build.png)
 
 - **Blue:** still to build
-- **Green:** right tower, or where the one you're holding fits
+- **Green:** where the tower you're holding fits
+- **Nothing:** the right tower is built
 - **Red:** wrong tower, or can't build there
 - **Amber:** mine the resource first
 

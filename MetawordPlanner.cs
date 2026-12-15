@@ -23,7 +23,7 @@ using UnityEngine.UI;
 /// so they can't block paths, shoot, harvest, hold mods or count towards the building limit.
 /// The only game behaviour this touches is input: in plan mode, keys and map clicks don't also reach the game.
 /// </summary>
-[BepInPlugin("babblesolver.metawordplanner", "Meta-word Planner", "0.3.1")]
+[BepInPlugin("babblesolver.metawordplanner", "Meta-word Planner", "0.4.0")]
 public class MetawordPlanner : BaseUnityPlugin
 {
     private const int Foot = 2;         // the game's buildings are 2x2 cells
@@ -40,15 +40,20 @@ public class MetawordPlanner : BaseUnityPlugin
 
         public Vector2Int Anchor(int i) { return Start + (Down ? new Vector2Int(0, -Foot) : new Vector2Int(Foot, 0)) * i; }
 
-        public bool Covers(Vector2Int cell)
+        public bool Covers(Vector2Int cell) { return TileAt(cell) >= 0; }
+
+        /// <summary>Which letter is on this cell, or -1.</summary>
+        public int TileAt(Vector2Int cell)
         {
             for (int i = 0; i < Word.Length; i++)
             {
                 Vector2Int gap = cell - Anchor(i);
-                if (gap.x >= 0 && gap.x < Foot && gap.y >= 0 && gap.y < Foot) return true;
+                if (gap.x >= 0 && gap.x < Foot && gap.y >= 0 && gap.y < Foot) return i;
             }
-            return false;
+            return -1;
         }
+
+        public bool SameAs(Plan other) { return Word == other.Word && Start == other.Start && Down == other.Down; }
     }
 
     /// <summary>One ghost tile: a tinted square, a border and a letter.</summary>
@@ -63,6 +68,7 @@ public class MetawordPlanner : BaseUnityPlugin
     private static MetawordPlanner instance;
     private static readonly FieldInfo PendingField = AccessTools.Field(typeof(GameController), "_pending");
     private static readonly FieldInfo MovingField = AccessTools.Field(typeof(GameController), "_moving");
+    private static readonly FieldInfo PanningField = AccessTools.Field(typeof(GameController), "_panning");
     private static readonly MethodInfo OverHudMethod = AccessTools.Method(typeof(GameController), "IsPointerOverHud");
 
     private static readonly Color Blue = new Color(0.16f, 0.45f, 0.95f);
@@ -85,6 +91,12 @@ public class MetawordPlanner : BaseUnityPlugin
     private int exitFrame = -1;
     private Vector2 pressPosition;
 
+    // A planned word being dragged: it stays in plans where it was until it's dropped somewhere it fits.
+    private Plan dragged, dragTo;
+    private int dragTile;               // the letter that was grabbed, which the word also turns around
+    private Vector2Int dragOffset;
+    private bool dragMoved;
+
     private Texture2D white;
     private GUIStyle titleStyle, wordStyle, hintStyle;
 
@@ -99,6 +111,7 @@ public class MetawordPlanner : BaseUnityPlugin
         Patch(harmony, typeof(GameController), "OnText", "SkipInPlanMode");
         Patch(harmony, typeof(GameController), "HandleTyping", "SkipInPlanMode");
         Patch(harmony, typeof(GameController), "HandlePointer", "SkipInPlanMode");
+        Patch(harmony, typeof(GameController), "HandleCameraPan", "NoPanWhileDragging");
         Patch(harmony, typeof(EscapeMenu), "EscapeToggle", "SkipInPlanMode");
         Patch(harmony, typeof(KeyBindings), "Pressed", "NoHotkeyInPlanMode");
         Logger.LogInfo("Loaded. Use the Plan button next to Dictionary, or F10, in a level.");
@@ -131,6 +144,12 @@ public class MetawordPlanner : BaseUnityPlugin
         return false;
     }
 
+    /// <summary>Only stops the panning, so zooming still works while a word is dragged.</summary>
+    private static void NoPanWhileDragging(GameController __instance)
+    {
+        if (Capturing && instance.dragged != null && PanningField != null) PanningField.SetValue(__instance, false);
+    }
+
     // ----- per frame -----
 
     private bool InLevel { get { return game != null && game.RackReady && LevelContext.InLevel && MapGrid.Active != null; } }
@@ -142,7 +161,7 @@ public class MetawordPlanner : BaseUnityPlugin
     {
         TrackLevel();
         HookKeyboard();
-        if (!InLevel) { planMode = false; return; }
+        if (!InLevel) { planMode = false; dragged = null; return; }
 
         Keyboard keyboard = Keyboard.current;
         Mouse mouse = Mouse.current;
@@ -164,6 +183,7 @@ public class MetawordPlanner : BaseUnityPlugin
         game = FindFirstObjectByType<GameController>();
         if (game == null) return;
         planMode = false;
+        dragged = null;
         levelWord = LevelContext.SeedWord;
         LoadPlans();
     }
@@ -179,12 +199,13 @@ public class MetawordPlanner : BaseUnityPlugin
     private void OnTextInput(char c)
     {
         c = char.ToUpperInvariant(c);
-        if (planMode && c >= 'A' && c <= 'Z' && word.Length < MaxWord) word += c;
+        if (planMode && dragged == null && c >= 'A' && c <= 'Z' && word.Length < MaxWord) word += c;
     }
 
     private void ExitPlanMode()
     {
         planMode = false;
+        dragged = null;
         word = "";
         exitFrame = Time.frameCount;
     }
@@ -192,10 +213,16 @@ public class MetawordPlanner : BaseUnityPlugin
     private void HandleKeys(Keyboard keyboard)
     {
         if (keyboard.backspaceKey.wasPressedThisFrame && word.Length > 0) word = word.Substring(0, word.Length - 1);
-        if (keyboard.tabKey.wasPressedThisFrame) down = !down;
+        if (keyboard.tabKey.wasPressedThisFrame)
+        {
+            if (dragged == null) down = !down;
+            else { dragTo.Down = !dragTo.Down; dragMoved = true; }
+        }
         if (keyboard.escapeKey.wasPressedThisFrame)
         {
-            if (word.Length > 0) word = ""; else ExitPlanMode();
+            if (dragged != null) dragged = null;
+            else if (word.Length > 0) word = "";
+            else ExitPlanMode();
         }
     }
 
@@ -204,7 +231,8 @@ public class MetawordPlanner : BaseUnityPlugin
         Vector2 screen = mouse.position.ReadValue();
         if (mouse.rightButton.wasPressedThisFrame)
         {
-            if (word.Length > 0) word = "";
+            if (dragged != null) dragged = null;
+            else if (word.Length > 0) word = "";
             else if (!OverHud(screen))
             {
                 Plan plan = PlanUnder(screen);
@@ -215,6 +243,16 @@ public class MetawordPlanner : BaseUnityPlugin
         {
             pressPosition = screen;
             pressValid = !OverHud(screen);
+            if (pressValid && word.Length == 0) StartDrag(PlanUnder(screen), screen);
+        }
+        if (dragged != null)
+        {
+            if ((screen - pressPosition).magnitude >= ClickSlop * Scale) dragMoved = true;
+            Vector2Int grabbed = AnchorUnder(screen) - dragOffset;
+            dragTo.Start += grabbed - dragTo.Anchor(dragTile);
+            if (mouse.leftButton.wasReleasedThisFrame) Drop(screen);
+            else if (!mouse.leftButton.isPressed) dragged = null;   // let go while the game wasn't looking, such as after alt-tabbing
+            return;
         }
         // Placing on release, and only if the mouse stayed put, so dragging still pans the map.
         if (mouse.leftButton.wasReleasedThisFrame && pressValid)
@@ -224,13 +262,39 @@ public class MetawordPlanner : BaseUnityPlugin
         }
     }
 
+    // ----- moving a planned word -----
+
+    private void StartDrag(Plan plan, Vector2 screen)
+    {
+        if (plan == null) return;
+        dragged = plan;
+        dragTo = new Plan { Word = plan.Word, Start = plan.Start, Down = plan.Down };
+        dragTile = plan.TileAt(MapGrid.Active.AnchorFor(World(screen), 1));
+        dragOffset = AnchorUnder(screen) - plan.Anchor(dragTile);
+        dragMoved = false;
+    }
+
+    /// <summary>Dropping it where it doesn't fit, or on the game's buttons, leaves it where it was.</summary>
+    private void Drop(Vector2 screen)
+    {
+        if (dragMoved && !OverHud(screen) && !dragTo.SameAs(dragged) && CanPlace(dragTo))
+        {
+            dragged.Start = dragTo.Start;
+            dragged.Down = dragTo.Down;
+            Plan moved = dragged;
+            plans.RemoveAll(p => p != moved && p.SameAs(moved));
+            SavePlans();
+        }
+        dragged = null;
+    }
+
     // ----- plans -----
 
     private void Place(Vector2Int start)
     {
         Plan plan = new Plan { Word = word, Start = start, Down = down };
         if (!CanPlace(plan)) return;
-        if (!plans.Exists(p => p.Word == plan.Word && p.Start == plan.Start && p.Down == plan.Down)) plans.Add(plan);
+        if (!plans.Exists(p => p.SameAs(plan))) plans.Add(plan);
         SavePlans();
         word = "";
     }
@@ -248,6 +312,7 @@ public class MetawordPlanner : BaseUnityPlugin
         if (StateOf(anchor, plan.Word[i]) == CellState.Blocked) return false;
         foreach (Plan other in plans)
         {
+            if (other == dragged) continue;
             for (int j = 0; j < other.Word.Length; j++)
             {
                 Vector2Int gap = anchor - other.Anchor(j);
@@ -348,27 +413,32 @@ public class MetawordPlanner : BaseUnityPlugin
         Vector2 screen = mouse == null ? Vector2.zero : mouse.position.ReadValue();
 
         Plan preview = null;
-        if (planMode && word.Length > 0 && mouse != null)
+        bool dragging = planMode && dragged != null && dragMoved;
+        if (dragging) preview = dragTo;
+        else if (planMode && word.Length > 0 && mouse != null) preview = new Plan { Word = word, Start = AnchorUnder(screen), Down = down };
+        if (preview != null)
         {
-            preview = new Plan { Word = word, Start = AnchorUnder(screen), Down = down };
-            for (int i = 0; i < word.Length; i++)
+            for (int i = 0; i < preview.Word.Length; i++)
             {
-                CellState state = StateOf(preview.Anchor(i), word[i]);
+                CellState state = StateOf(preview.Anchor(i), preview.Word[i]);
                 bool fits = TileFits(preview, i);
-                ShowGhost(preview.Anchor(i), word[i], fits ? state : CellState.Blocked, !fits ? Red : state == CellState.Resource ? Amber : Blue, true, !fits);
+                ShowGhost(preview.Anchor(i), preview.Word[i], fits ? state : CellState.Blocked, !fits ? Red : state == CellState.Resource ? Amber : Blue, true, !fits);
             }
         }
 
-        Plan hovered = planMode && preview == null && mouse != null ? PlanUnder(screen) : null;
+        Plan hovered = !planMode || preview != null || mouse == null ? null : dragged ?? PlanUnder(screen);
         char held = FirstLetter(HeldBuilding());
         Vector2Int heldAt = held == '\0' ? Vector2Int.zero : AnchorUnder(screen);
         foreach (Plan plan in plans)
         {
+            if (dragging && plan == dragged) continue;
             for (int i = 0; i < plan.Word.Length; i++)
             {
                 Vector2Int anchor = plan.Anchor(i);
                 if (drawn.Contains(anchor)) continue;
                 CellState state = StateOf(anchor, plan.Word[i]);
+                // The right building is there, so there's nothing left to show, except which word the mouse is on.
+                if (state == CellState.Built && plan != hovered) continue;
                 Color color = state == CellState.Built ? Green : state == CellState.Blocked ? Red : state == CellState.Resource ? Amber : Blue;
                 bool strong = plan == hovered, onTop = state == CellState.Built || state == CellState.Blocked;
                 // While a real building is held: green where it belongs, red under it if it doesn't.
@@ -402,11 +472,12 @@ public class MetawordPlanner : BaseUnityPlugin
         g.Root.SetActive(true);
         g.Root.transform.position = MapGrid.Active.FootprintCenter(anchor, Foot);
         g.Fill.color = new Color(color.r, color.g, color.b, built ? 0f : strong ? 0.45f : 0.22f);
-        // On top of a real building, so a wrong one stands out and a right one is confirmed.
+        // On top of a real building, so a wrong one stands out, but under its health bar.
         foreach (SpriteRenderer edge in g.Edges)
         {
             edge.color = new Color(color.r, color.g, color.b, built ? 0.7f : 0.95f);
             edge.sortingLayerName = onTop ? "Overlay" : "GroundDecal";
+            edge.sortingOrder = onTop ? -1 : 4;
         }
         g.Text.gameObject.SetActive(!built);
         string text = letter.ToString();
@@ -481,7 +552,7 @@ public class MetawordPlanner : BaseUnityPlugin
     private void TogglePlanMode()
     {
         if (planMode) ExitPlanMode();
-        else if (InLevel && !Busy) { planMode = true; word = ""; pressValid = false; }
+        else if (InLevel && !Busy) { planMode = true; word = ""; pressValid = false; dragged = null; }
     }
 
     /// <summary>LateUpdate, because the game lays its own buttons and notes out again every frame.</summary>
@@ -557,9 +628,11 @@ public class MetawordPlanner : BaseUnityPlugin
         GUI.color = Color.white;
         GUI.Label(new Rect(r.x + 16, r.y + 8, 110, 28), "PLAN MODE", titleStyle);
         bool caret = Time.unscaledTime % 1f < 0.5f;
-        GUI.Label(new Rect(r.x + 126, r.y + 8, width - 142, 28), word.Length == 0 ? "Type a word" : word + (caret ? "|" : ""), wordStyle);
-        string hint = word.Length == 0
-            ? "Right-click a planned word: remove    Esc: done"
+        GUI.Label(new Rect(r.x + 126, r.y + 8, width - 142, 28), dragged != null ? dragged.Word : word.Length == 0 ? "Type a word" : word + (caret ? "|" : ""), wordStyle);
+        string hint = dragged != null
+            ? "Release: place    Tab: rotate    Right-click or Esc: put back"
+            : word.Length == 0
+            ? "Planned words:  Drag: move    Right-click: remove        Esc: done"
             : "Click: place    Tab: rotate    Right-click or Esc: clear";
         GUI.Label(new Rect(r.x + 16, r.y + 38, width - 32, 22), hint, hintStyle);
     }

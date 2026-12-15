@@ -36,5 +36,6 @@ namespace UnityEngine.InputSystem.Controls
     {
         public bool wasPressedThisFrame { get { throw null; } }
         public bool wasReleasedThisFrame { get { throw null; } }
+        public bool isPressed { get { throw null; } }
     }
 }
